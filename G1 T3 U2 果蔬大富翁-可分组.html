@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>少儿中文大富翁</title>
+    <style>
+        :root {
+            --p1-color: #FFD700;
+            --p2-color: #32CD32;
+            --p3-color: #1E90FF;
+            --p4-color: #FF4500;
+        }
+        body {
+            margin: 0; padding: 0;
+            background: #f0f4f8;
+            font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* 顶部栏 */
+        #top-bar {
+            width: 100%;
+            height: 100px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 50px;
+            background: white;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+            z-index: 10;
+        }
+
+        #main-title {
+            font-size: 36px;
+            font-weight: bold;
+            color: #333;
+            margin: 0;
+        }
+
+        /* 骰子 Emoji */
+        #dice-box {
+            font-size: 64px;
+            cursor: pointer;
+            transition: transform 0.1s;
+            user-select: none;
+        }
+        #dice-box:active { transform: scale(0.9); }
+        #dice-box.disabled { cursor: not-allowed; opacity: 0.5; }
+
+        /* 当前行动队伍指示器 */
+        #turn-icon {
+            font-size: 60px;
+            width: 80px;
+            height: 80px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            background: #eee;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(0,0,0,0.1); }
+            70% { transform: scale(1.1); box-shadow: 0 0 0 10px rgba(0,0,0,0); }
+            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(0,0,0,0); }
+        }
+
+        #game-wrapper {
+            position: relative; 
+            width: 98vw; 
+            flex-grow: 1;
+            margin: 10px 0;
+            background: #fff; 
+            border-radius: 20px;
+            overflow: hidden;
+        }
+        canvas { width: 100%; height: 100%; display: block; }
+
+        .overlay {
+            display: none; position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); z-index: 100;
+            flex-direction: column; align-items: center; justify-content: center;
+            color: white; text-align: center;
+        }
+        .quiz-card {
+            background: white; color: #333; padding: 40px;
+            border-radius: 30px; width: 400px; max-width: 80%;
+        }
+        .quiz-emoji { font-size: 80px; margin: 10px 0; }
+        .quiz-pinyin { font-size: 24px; color: #666; }
+        .quiz-hanzi { font-size: 48px; font-weight: bold; margin-bottom: 20px; }
+        .judge-btns { display: flex; gap: 20px; justify-content: center; }
+        .btn-check { background: #4caf50; color: white; border: none; padding: 15px 30px; border-radius: 15px; font-size: 20px; cursor: pointer; }
+        .btn-cross { background: #f44336; color: white; border: none; padding: 15px 30px; border-radius: 15px; font-size: 20px; cursor: pointer; }
+
+        /* 胜利界面 */
+        #win-overlay {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle, #ffeb3b, #fbc02d); z-index: 200;
+            flex-direction: column; align-items: center; justify-content: center;
+        }
+        #win-car { font-size: 150px; margin: 20px; }
+        #winner-text { font-size: 48px; font-weight: bold; color: #333; margin-bottom: 20px; }
+        .restart-btn { 
+            padding: 15px 40px; font-size: 24px; background: #333; color: white; 
+            border: none; border-radius: 50px; cursor: pointer;
+        }
+        
+        #fireworks-canvas {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+<div id="top-bar">
+    <h1 id="main-title">Grade 1 T3 U2</h1>
+    <div id="turn-icon">🚕</div>
+    <div id="dice-box" onclick="startDiceRoll()">🎲</div>
+</div>
+
+<div id="game-wrapper">
+    <canvas id="gameCanvas"></canvas>
+</div>
+
+<div id="quiz-overlay" class="overlay">
+    <div id="dice-result-text" style="font-size: 30px; margin-bottom: 20px;"></div>
+    <div class="quiz-card">
+        <div id="quiz-pinyin" class="quiz-pinyin"></div>
+        <div id="quiz-hanzi" class="quiz-hanzi"></div>
+        <div id="quiz-emoji" class="quiz-emoji"></div>
+        <div class="judge-btns">
+            <button class="btn-check" onclick="handleJudge(true)">✅ 正确</button>
+            <button class="btn-cross" onclick="handleJudge(false)">❌ 错误</button>
+        </div>
+    </div>
+</div>
+
+<div id="win-overlay">
+    <canvas id="fireworks-canvas"></canvas>
+    <div id="win-car">🚕</div>
+    <div id="winner-text"></div>
+    <button class="restart-btn" onclick="location.reload()">重新开始</button>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const diceBox = document.getElementById('dice-box');
+    const turnIcon = document.getElementById('turn-icon');
+    const quizOverlay = document.getElementById('quiz-overlay');
+    const winOverlay = document.getElementById('win-overlay');
+
+    const diceEmojis = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅', '🎲'];
+    const vocabulary = [
+        {h: '苹果', p: 'píng guǒ', e: '🍎'}, {h: '香蕉', p: 'xiāng jiāo', e: '🍌'},
+        {h: '草莓', p: 'cǎo méi', e: '🍓'}, {h: '西瓜', p: 'xī guā', e: '🍉'},
+        {h: '土豆', p: 'tǔ dòu', e: '🥔'}, {h: '茄子', p: 'qié zi', e: '🍆'},
+        {h: '黄瓜', p: 'huáng guā', e: '🥒'}, {h: '西红柿', p: 'xī hóng shì', e: '🍅'},
+        {h: '洋葱', p: 'yáng cōng', e: '🧅'}, {h: '胡萝卜', p: 'hú luó bo', e: '🥕'}
+    ];
+
+    const players = [
+        { name: '黄队', color: '#FFD700', icon: '🚕', pos: 0, drawPos: 0 },
+        { name: '绿队', color: '#32CD32', icon: '🚗', pos: 0, drawPos: 0, filter: 'hue-rotate(90deg)' },
+        { name: '蓝队', color: '#1E90FF', icon: '🚙', pos: 0, drawPos: 0 },
+        { name: '红队', color: '#FF4500', icon: '🚗', pos: 0, drawPos: 0 }
+    ];
+
+    let turn = 0;
+    const gridCount = 21;
+    let cells = [];
+    let isBusy = false;
+    let lastRollValue = 0;
+
+    // 音效模拟 (Web Audio API)
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playTone(freq, duration, type = 'sine') {
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        g.gain.setValueAtTime(0.1, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+        osc.connect(g);
+        g.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+    }
+    
+    function playWinSound() {
+        const tones = [523, 659, 783, 1046, 1318];
+        tones.forEach((t, i) => setTimeout(() => playTone(t, 0.5, 'square'), i * 150));
+    }
+
+    function initMap() {
+        canvas.width = 1600; canvas.height = 800;
+        const rows = 3, cols = 7;
+        const cellW = canvas.width / cols, cellH = canvas.height / rows;
+
+        for (let i = 0; i < gridCount; i++) {
+            let r = Math.floor(i / cols);
+            let c = i % cols;
+            let x = (r % 2 === 0) ? c * cellW : (cols - 1 - c) * cellW;
+            let y = r * cellH;
+            let vocabItem = (i === 0 || i === gridCount - 1) ? null : vocabulary[(i-1) % vocabulary.length];
+            cells.push({ index: i, x, y, w: cellW, h: cellH, data: vocabItem, type: i === 0 ? 'START' : (i === gridCount - 1 ? 'END' : 'NORMAL') });
+        }
+        gameLoop();
+        updateTurnDisplay();
+    }
+
+    function gameLoop() {
+        draw();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        cells.forEach(cell => {
+            ctx.strokeStyle = '#eee'; ctx.lineWidth = 2; ctx.strokeRect(cell.x, cell.y, cell.w, cell.h);
+            if(cell.type === 'START') ctx.fillStyle = '#f0f7ff';
+            else if(cell.type === 'END') ctx.fillStyle = '#f6fff7';
+            else ctx.fillStyle = '#fffdf0';
+            ctx.fillRect(cell.x + 5, cell.y + 5, cell.w - 10, cell.h - 10);
+
+            ctx.textAlign = 'center';
+            if(cell.type === 'START') {
+                ctx.fillStyle = '#1976d2'; ctx.font = 'bold 36px Arial';
+                ctx.fillText('起点', cell.x + cell.w/2, cell.y + 45); // 上移文字
+            } else if(cell.type === 'END') {
+                ctx.fillStyle = '#2e7d32'; ctx.font = 'bold 36px Arial';
+                ctx.fillText('终点', cell.x + cell.w/2, cell.y + 45); // 上移文字
+            } else {
+                ctx.fillStyle = '#888'; ctx.font = '22px Arial'; ctx.fillText(cell.data.p, cell.x + cell.w/2, cell.y + 45);
+                ctx.fillStyle = '#333'; ctx.font = 'bold 36px Arial'; ctx.fillText(cell.data.h, cell.x + cell.w/2, cell.y + 90);
+                ctx.font = '70px Arial'; ctx.fillText(cell.data.e, cell.x + cell.w/2, cell.y + 190);
+            }
+        });
+
+        players.forEach((p, i) => {
+            const cell = cells[Math.floor(p.drawPos)];
+            const offset = [{x: -40, y: -40}, {x: 40, y: -40}, {x: -40, y: 40}, {x: 40, y: 40}][i];
+            ctx.save();
+            if (p.filter) ctx.filter = p.filter;
+            ctx.font = '85px Arial';
+            ctx.shadowBlur = 15; ctx.shadowColor = 'rgba(0,0,0,0.2)';
+            ctx.fillText(p.icon, cell.x + cell.w/2 + offset.x, cell.y + cell.h/2 + offset.y + 30);
+            ctx.restore();
+        });
+    }
+
+    function startDiceRoll() {
+        if (isBusy) return;
+        isBusy = true;
+        diceBox.classList.add('disabled');
+        
+        let startTime = Date.now();
+        const duration = 1200;
+        
+        // 检查追赶平衡
+        const sorted = [...players].sort((a, b) => b.pos - a.pos);
+        const catchUp = (players[turn].pos === Math.min(...players.map(p => p.pos))) && (sorted[0].pos - players[turn].pos >= 4);
+
+        const rollTimer = setInterval(() => {
+            const temp = Math.floor(Math.random() * 6);
+            diceBox.innerText = diceEmojis[temp];
+            playTone(200 + Math.random()*200, 0.05, 'triangle');
+
+            if (Date.now() - startTime > duration) {
+                clearInterval(rollTimer);
+                let roll = Math.floor(Math.random() * 6) + 1;
+                if (catchUp && roll < 3) roll = Math.floor(Math.random() * 4) + 3;
+                lastRollValue = roll;
+                diceBox.innerText = diceEmojis[lastRollValue - 1];
+                setTimeout(showQuiz, 500);
+            }
+        }, 80);
+    }
+
+    function showQuiz() {
+        const targetPos = Math.min(players[turn].pos + lastRollValue, gridCount - 1);
+        const targetCell = cells[targetPos];
+
+        document.getElementById('dice-result-text').innerText = `${players[turn].name} 掷出了 ${lastRollValue} 点！`;
+        if(targetCell.type === 'END') {
+            document.getElementById('quiz-hanzi').innerText = "终点";
+            document.getElementById('quiz-pinyin').innerText = "zhōng diǎn";
+            document.getElementById('quiz-emoji').innerText = "🏁";
+        } else {
+            document.getElementById('quiz-hanzi').innerText = targetCell.data.h;
+            document.getElementById('quiz-pinyin').innerText = targetCell.data.p;
+            document.getElementById('quiz-emoji').innerText = targetCell.data.e;
+        }
+        quizOverlay.style.display = 'flex';
+    }
+
+    async function handleJudge(isCorrect) {
+        quizOverlay.style.display = 'none';
+        if (isCorrect) {
+            for (let i = 0; i < lastRollValue; i++) {
+                if (players[turn].pos >= gridCount - 1) break;
+                players[turn].pos++;
+                await animateStep(turn);
+                playTone(400 + i*50, 0.1);
+            }
+            if (players[turn].pos === gridCount - 1) {
+                showWin();
+                return;
+            }
+        }
+        turn = (turn + 1) % 4;
+        updateTurnDisplay();
+        isBusy = false;
+        diceBox.classList.remove('disabled');
+        diceBox.innerText = '🎲';
+    }
+
+    function updateTurnDisplay() {
+        const p = players[turn];
+        turnIcon.innerText = p.icon;
+        if (p.filter) turnIcon.style.filter = p.filter;
+        else turnIcon.style.filter = 'none';
+        turnIcon.style.backgroundColor = p.color + '22'; // 22 is alpha for light background
+    }
+
+    function animateStep(pIdx) {
+        return new Promise(resolve => {
+            const p = players[pIdx];
+            const start = p.drawPos;
+            const target = p.pos;
+            const duration = 250;
+            const startTime = Date.now();
+            function frame() {
+                const now = Date.now();
+                const progress = Math.min((now - startTime) / duration, 1);
+                p.drawPos = start + (target - start) * progress;
+                if (progress < 1) requestAnimationFrame(frame);
+                else resolve();
+            }
+            frame();
+        });
+    }
+
+    // --- 胜利庆典 ---
+    function showWin() {
+        const winner = players[turn];
+        document.getElementById('win-car').innerText = winner.icon;
+        if (winner.filter) document.getElementById('win-car').style.filter = winner.filter;
+        document.getElementById('winner-text').innerText = `${winner.name} 胜利了！`;
+        winOverlay.style.display = 'flex';
+        playWinSound();
+        startFireworks();
+    }
+
+    function startFireworks() {
+        const fwCanvas = document.getElementById('fireworks-canvas');
+        const fwCtx = fwCanvas.getContext('2d');
+        fwCanvas.width = window.innerWidth;
+        fwCanvas.height = window.innerHeight;
+        
+        const particles = [];
+        function createFirework() {
+            const x = Math.random() * fwCanvas.width;
+            const y = Math.random() * fwCanvas.height * 0.5;
+            const color = `hsl(${Math.random() * 360}, 100%, 50%)`;
+            for(let i=0; i<30; i++) {
+                particles.push({
+                    x, y, color,
+                    vx: (Math.random() - 0.5) * 8,
+                    vy: (Math.random() - 0.5) * 8,
+                    life: 1.0
+                });
+            }
+        }
+
+        function animate() {
+            fwCtx.clearRect(0, 0, fwCanvas.width, fwCanvas.height);
+            if(Math.random() < 0.1) createFirework();
+            for(let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx; p.y += p.vy; p.vy += 0.1; p.life -= 0.02;
+                if(p.life <= 0) particles.splice(i, 1);
+                else {
+                    fwCtx.fillStyle = p.color;
+                    fwCtx.globalAlpha = p.life;
+                    fwCtx.beginPath(); fwCtx.arc(p.x, p.y, 3, 0, Math.PI*2); fwCtx.fill();
+                }
+            }
+            requestAnimationFrame(animate);
+        }
+        animate();
+    }
+
+    window.onload = initMap;
+</script>
+
+</body>
+</html>
